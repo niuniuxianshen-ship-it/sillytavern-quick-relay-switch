@@ -1,4 +1,5 @@
-const { eventSource, eventTypes, extensionSettings } = SillyTavern.getContext();
+const context = SillyTavern.getContext();
+const { eventSource, eventTypes, extensionSettings } = context;
 
 function addRelaySwitcher() {
     const select = document.getElementById('connection_profiles');
@@ -10,9 +11,10 @@ function addRelaySwitcher() {
     open.type = 'button';
     open.textContent = '快速切换模型';
     open.setAttribute('aria-haspopup', 'dialog');
-    select.closest('.flex-container').after(open);
+    (select.closest('.flex-container') ?? select).after(open);
 
     const dialog = document.createElement('dialog');
+    dialog.id = 'relay-switch-dialog';
     dialog.className = 'relay-switch';
     dialog.setAttribute('aria-labelledby', 'relay-switch-title');
     dialog.innerHTML = `
@@ -26,7 +28,7 @@ function addRelaySwitcher() {
     document.body.append(dialog);
 
     const list = dialog.querySelector('.relay-switch-list');
-    open.addEventListener('click', () => {
+    function openPicker() {
         list.replaceChildren();
         const profiles = extensionSettings.connectionManager?.profiles ?? [];
         for (const profile of profiles) {
@@ -57,7 +59,49 @@ function addRelaySwitcher() {
         }
         if (!list.childElementCount) list.textContent = '还没有保存的连接配置';
         dialog.showModal();
-    });
+    }
+    open.addEventListener('click', openPicker);
+
+    const composer = document.getElementById('send_form');
+    if (composer) {
+        const row = document.createElement('div');
+        row.className = 'relay-switch-compose-row';
+        const model = document.createElement('button');
+        model.type = 'button';
+        model.className = 'relay-switch-compose';
+        model.setAttribute('aria-haspopup', 'dialog');
+        model.setAttribute('aria-controls', dialog.id);
+        const label = document.createElement('span');
+        const arrow = document.createElement('span');
+        arrow.className = 'relay-switch-chevron';
+        arrow.setAttribute('aria-hidden', 'true');
+        model.append(label, arrow);
+        row.append(model);
+        composer.append(row);
+
+        function refreshModelLabel() {
+            const active = extensionSettings.connectionManager?.profiles?.find(profile => profile.id === select.value);
+            const currentContext = SillyTavern.getContext();
+            const currentModel = currentContext.mainApi === 'openai' && currentContext.getChatCompletionModel?.();
+            const text = currentModel || active?.model || active?.name || '切换模型';
+            label.textContent = text;
+            model.title = text;
+            model.setAttribute('aria-label', `切换模型，当前显示 ${text}`);
+        }
+
+        refreshModelLabel();
+        model.addEventListener('click', openPicker);
+        for (const type of [
+            eventTypes.CONNECTION_PROFILE_LOADED,
+            eventTypes.CONNECTION_PROFILE_CREATED,
+            eventTypes.CONNECTION_PROFILE_UPDATED,
+            eventTypes.CONNECTION_PROFILE_DELETED,
+            eventTypes.CHATCOMPLETION_MODEL_CHANGED,
+            eventTypes.MAIN_API_CHANGED,
+        ].filter(Boolean)) {
+            eventSource.on(type, refreshModelLabel);
+        }
+    }
 
     dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
     const save = document.getElementById('create_connection_profile');

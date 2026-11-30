@@ -46,3 +46,50 @@
 .relay-switch-profile span {
     font-size: 0.875rem;
 }
+
+.relay-switch-compose-row {
+    flex: 1 0 100%;
+    min-width: 0;
+    order: 5;
+    display: flex;
+    justify-content: flex-start;
+    padding: 0 0.5rem 0.3rem;
+}
+
+.relay-switch-compose {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    max-width: min(100%, 15rem);
+    min-height: 34px;
+    padding: 0.35rem 0.7rem;
+    color: var(--SmartThemeBodyColor);
+    background: transparent;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 0.7rem;
+    cursor: pointer;
+    font: inherit;
+}
+
+.relay-switch-compose > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.relay-switch-chevron {
+    flex: 0 0 0.38rem;
+    width: 0.38rem;
+    height: 0.38rem;
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    transform: translateY(-0.1rem) rotate(45deg);
+}
+
+@media (pointer: coarse) {
+    .relay-switch-compose {
+        min-height: 44px;
+    }
+}
