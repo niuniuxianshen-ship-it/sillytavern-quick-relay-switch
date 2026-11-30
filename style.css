@@ -1,0 +1,48 @@
+.relay-switch {
+    box-sizing: border-box;
+    width: min(26rem, calc(100vw - 2rem));
+    max-height: 80dvh;
+    padding: 1rem;
+    color: var(--SmartThemeBodyColor);
+    background: var(--SmartThemeBlurTintColor, #202124);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 12px;
+}
+
+.relay-switch::backdrop {
+    background: rgb(0 0 0 / 65%);
+}
+
+.relay-switch header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.relay-switch h2 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.relay-switch-list {
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+}
+
+.relay-switch .relay-switch-profile {
+    display: grid;
+    justify-items: start;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.45rem 0.65rem;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.relay-switch-profile span {
+    font-size: 0.875rem;
+}
