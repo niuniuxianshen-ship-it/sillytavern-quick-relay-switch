@@ -1,117 +1,276 @@
-const context = SillyTavern.getContext();
-const { eventSource, eventTypes, extensionSettings } = context;
+import { activeProvider, addProvider, applyModel, fetchModels, providers, savedModels, sources } from './connections.js';
 
-function addRelaySwitcher() {
-    const select = document.getElementById('connection_profiles');
-    if (!select || document.getElementById('relay-switch-open')) return;
+const { eventSource, eventTypes } = SillyTavern.getContext();
 
-    const open = document.createElement('button');
-    open.id = 'relay-switch-open';
-    open.className = 'menu_button';
-    open.type = 'button';
-    open.textContent = '快速切换模型';
-    open.setAttribute('aria-haspopup', 'dialog');
-    (select.closest('.flex-container') ?? select).after(open);
+function installPicker() {
+    const native = document.getElementById('connection_profiles');
+    const composer = document.getElementById('send_form');
+    const input = document.getElementById('send_textarea');
+    if (!native || !composer || !input || document.getElementById('relay-switch-dialog')) return;
+
+    const row = document.createElement('div');
+    row.className = 'relay-switch-compose-row';
+    row.innerHTML = '<button type="button" class="relay-switch-compose" aria-haspopup="dialog" aria-controls="relay-switch-dialog" aria-expanded="false"><span>快切</span><i aria-hidden="true"></i></button>';
+    composer.append(row);
+    const chip = row.querySelector('button');
 
     const dialog = document.createElement('dialog');
     dialog.id = 'relay-switch-dialog';
     dialog.className = 'relay-switch';
     dialog.setAttribute('aria-labelledby', 'relay-switch-title');
     dialog.innerHTML = `
-        <header>
-            <h2 id="relay-switch-title">切换模型</h2>
-            <button class="menu_button" type="button" data-close aria-label="关闭">×</button>
+        <header class="relay-switch-head">
+            <button type="button" data-back aria-label="返回供应商" hidden>‹</button>
+            <h2 id="relay-switch-title" tabindex="-1">API 来源</h2>
+            <button type="button" class="relay-switch-link" data-add>＋ 配置 API 来源</button>
+            <button type="button" data-close aria-label="关闭">×</button>
         </header>
-        <div class="relay-switch-list"></div>
-        <button class="menu_button" type="button" data-save>保存当前连接</button>
+        <section data-providers aria-label="供应商">
+            <div class="relay-switch-list" data-supplier-list></div>
+        </section>
+        <section data-models aria-label="模型" hidden>
+            <input type="search" data-search placeholder="搜索模型" aria-label="搜索模型" autocomplete="off">
+            <div class="relay-switch-list" data-model-list></div>
+            <form data-manual class="relay-switch-manual">
+                <input name="model" placeholder="输入模型 ID" aria-label="输入模型 ID" required autocomplete="off" spellcheck="false">
+                <button type="submit">使用</button>
+            </form>
+        </section>
+        <form data-new class="relay-switch-add" hidden>
+            <label>来源名称<input name="name" required maxlength="80" autocomplete="off"></label>
+            <label>API 类型<select name="source"></select></label>
+            <label data-endpoint>API 基础地址<input name="url" type="url" placeholder="https://example.com/v1" autocomplete="off"></label>
+            <label>API 密钥<input name="apiKey" type="password" required autocomplete="new-password" spellcheck="false"></label>
+            <button type="submit" class="relay-switch-primary">保存来源</button>
+        </form>
+        <p data-status role="status" hidden></p>
     `;
     document.body.append(dialog);
 
-    const list = dialog.querySelector('.relay-switch-list');
-    function openPicker() {
-        list.replaceChildren();
-        const profiles = extensionSettings.connectionManager?.profiles ?? [];
-        for (const profile of profiles) {
-            if (!Array.from(select.options).some(option => option.value === profile.id)) continue;
+    const find = selector => dialog.querySelector(selector);
+    const panes = { providers: find('[data-providers]'), models: find('[data-models]'), add: find('[data-new]') };
+    const title = find('h2'), back = find('[data-back]'), close = find('[data-close]');
+    const add = find('[data-add]');
+    const supplierList = find('[data-supplier-list]'), modelList = find('[data-model-list]');
+    const status = find('[data-status]'), search = find('[data-search]'), manual = find('[data-manual]');
+    const form = panes.add;
+    const viewport = window.visualViewport;
+    for (const [key, value] of Object.entries(sources)) form.elements.source.add(new Option(value[0], key));
 
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'menu_button relay-switch-profile';
-            const current = profile.id === select.value;
-            button.setAttribute('aria-current', current ? 'true' : 'false');
+    let target, catalog = new Map(), request, busy = false;
+    const say = message => { status.textContent = message; status.hidden = !message; };
 
-            const name = document.createElement('strong');
-            name.textContent = current ? `${profile.name}（当前）` : profile.name;
-            const details = document.createElement('span');
-            let source = profile.api;
-            if (URL.canParse(profile['api-url'])) source = new URL(profile['api-url']).host;
-            details.textContent = [source, profile.model].filter(Boolean).join(' / ');
-            button.append(name, details);
+    function positionPicker() {
+        if (!dialog.open) return;
+        const edge = 8;
+        const top = viewport?.offsetTop ?? 0;
+        const left = viewport?.offsetLeft ?? 0;
+        const height = viewport?.height ?? innerHeight;
+        const width = viewport?.width ?? innerWidth;
+        const anchor = chip.getBoundingClientRect();
+        const panelWidth = Math.min(width - 2 * edge, dialog.dataset.page === 'providers' ? 300 : 360);
+        const availableAbove = anchor.top - top - 2 * edge;
+        const anchored = anchor.bottom <= top + height + edge && availableAbove >= Math.min(180, height / 2);
+        const bottom = anchored ? anchor.top - edge : top + height - edge;
+        dialog.style.width = panelWidth + 'px';
+        dialog.style.left = Math.max(left + edge, Math.min(anchor.left, left + width - panelWidth - edge)) + 'px';
+        dialog.style.bottom = innerHeight - bottom + 'px';
+        dialog.style.maxHeight = bottom - top - edge + 'px';
+    }
 
-            button.addEventListener('click', () => {
-                dialog.close();
-                if (profile.id === select.value) return;
-                if (!Array.from(select.options).some(option => option.value === profile.id)) return;
-                select.value = profile.id;
-                select.dispatchEvent(new Event('change', { bubbles: true }));
+    function page(name, heading) {
+        dialog.dataset.page = name;
+        title.textContent = heading;
+        for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== name;
+        back.hidden = name === 'providers';
+        add.hidden = name !== 'providers';
+        positionPicker();
+        say('');
+    }
+
+    function updateChip() {
+        const context = SillyTavern.getContext();
+        const active = activeProvider(providers());
+        const model = context.mainApi === 'openai' ? context.getChatCompletionModel?.() : null;
+        const label = model || active?.models[0] || '选择模型';
+        chip.title = '快切：' + label;
+        chip.setAttribute('aria-label', '快切，当前模型 ' + label);
+    }
+
+    function item(heading, description, current, action) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'relay-switch-item';
+        button.setAttribute('aria-current', String(current));
+        const name = document.createElement('strong');
+        name.textContent = heading;
+        button.append(name);
+        if (description && description !== heading) {
+            const text = document.createElement('small');
+            text.textContent = description;
+            button.append(text);
+        }
+        button.addEventListener('click', () => { if (!busy) action(); });
+        return button;
+    }
+
+    function renderProviders() {
+        const list = providers(), active = activeProvider(list);
+        supplierList.replaceChildren(...list.map(p => {
+            const label = sources[p.source]?.[0] || p.source;
+            const domain = p.source === 'custom' && URL.canParse(p.url) ? new URL(p.url).host : label;
+            const button = item(p.name, domain, p.id === active?.id, () => showModels(p));
+            button.dataset.providerId = p.id;
+            return button;
+        }));
+    }
+
+    function showProviders() {
+        request?.abort();
+        target = undefined;
+        page('providers', 'API 来源');
+        renderProviders();
+        if (!supplierList.childElementCount) say('还没有配置 API 来源。');
+        if (dialog.open) add.focus({ preventScroll: true });
+    }
+
+    function showCatalog() {
+        const query = search.value.trim().toLocaleLowerCase();
+        const active = activeProvider(providers());
+        const current = SillyTavern.getContext().getChatCompletionModel?.();
+        const focusedModel = modelList.contains(document.activeElement) && document.activeElement.dataset.modelId;
+        const rows = [...catalog].filter(([id, name]) => (id + ' ' + name).toLocaleLowerCase().includes(query))
+            .map(([id, name]) => {
+                const button = item(name, id, target.id === active?.id && id === current, () => chooseModel(id));
+                button.dataset.modelId = id;
+                return button;
             });
-            list.append(button);
-        }
-        if (!list.childElementCount) list.textContent = '还没有保存的连接配置';
+        modelList.replaceChildren(...rows);
+        if (focusedModel) rows.find(button => button.dataset.modelId === focusedModel)?.focus({ preventScroll: true });
+    }
+
+    async function showModels(provider) {
+        request?.abort();
+        const controller = new AbortController();
+        request = controller;
+        target = provider;
+        page('models', provider.name);
+        title.focus();
+        search.value = '';
+        manual.reset();
+        catalog = savedModels(provider);
+        showCatalog();
+        if (!catalog.size) say('正在读取模型…');
+        const timeout = setTimeout(() => controller.abort(), 9000);
+        try {
+            const models = await fetchModels(provider, controller.signal);
+            if (request !== controller || !dialog.open || panes.models.hidden) return;
+            for (const [id, name] of models) catalog.set(id, name);
+            showCatalog();
+            say(catalog.size ? '' : '暂无模型列表，可以输入模型 ID。');
+        } catch {
+            if (request === controller && dialog.open && !panes.models.hidden) {
+                say('模型列表暂不可用，可以输入模型 ID。');
+            }
+        } finally { clearTimeout(timeout); }
+    }
+
+    async function chooseModel(value) {
+        const model = value.trim();
+        if (!model || busy) return;
+        busy = true;
+        say('正在切换模型…');
+        try {
+            await applyModel(target, model, native);
+            updateChip();
+            dialog.close();
+        } catch (error) { say(error.message); }
+        finally { busy = false; }
+    }
+
+    function open() {
+        if (dialog.open) return;
+        showProviders();
         dialog.showModal();
-    }
-    open.addEventListener('click', openPicker);
-
-    const composer = document.getElementById('send_form');
-    if (composer) {
-        const row = document.createElement('div');
-        row.className = 'relay-switch-compose-row';
-        const model = document.createElement('button');
-        model.type = 'button';
-        model.className = 'relay-switch-compose';
-        model.setAttribute('aria-haspopup', 'dialog');
-        model.setAttribute('aria-controls', dialog.id);
-        const label = document.createElement('span');
-        const arrow = document.createElement('span');
-        arrow.className = 'relay-switch-chevron';
-        arrow.setAttribute('aria-hidden', 'true');
-        model.append(label, arrow);
-        row.append(model);
-        composer.append(row);
-
-        function refreshModelLabel() {
-            const active = extensionSettings.connectionManager?.profiles?.find(profile => profile.id === select.value);
-            const currentContext = SillyTavern.getContext();
-            const currentModel = currentContext.mainApi === 'openai' && currentContext.getChatCompletionModel?.();
-            const text = currentModel || active?.model || active?.name || '切换模型';
-            label.textContent = text;
-            model.title = text;
-            model.setAttribute('aria-label', `切换模型，当前显示 ${text}`);
-        }
-
-        refreshModelLabel();
-        model.addEventListener('click', openPicker);
-        for (const type of [
-            eventTypes.CONNECTION_PROFILE_LOADED,
-            eventTypes.CONNECTION_PROFILE_CREATED,
-            eventTypes.CONNECTION_PROFILE_UPDATED,
-            eventTypes.CONNECTION_PROFILE_DELETED,
-            eventTypes.CHATCOMPLETION_MODEL_CHANGED,
-            eventTypes.MAIN_API_CHANGED,
-        ].filter(Boolean)) {
-            eventSource.on(type, refreshModelLabel);
-        }
+        positionPicker();
+        chip.setAttribute('aria-expanded', 'true');
+        add.focus({ preventScroll: true });
     }
 
-    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-    const save = document.getElementById('create_connection_profile');
-    const saveButton = dialog.querySelector('[data-save]');
-    saveButton.hidden = !save;
-    saveButton.addEventListener('click', () => {
-        dialog.close();
-        save?.click();
+    chip.addEventListener('pointerdown', event => event.preventDefault());
+    chip.addEventListener('click', open);
+    window.addEventListener('resize', positionPicker);
+    viewport?.addEventListener('resize', positionPicker);
+    viewport?.addEventListener('scroll', positionPicker);
+    dialog.addEventListener('close', () => {
+        request?.abort();
+        request = undefined;
+        form.reset();
+        chip.setAttribute('aria-expanded', 'false');
     });
+    dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+    dialog.addEventListener('click', event => {
+        if (busy || event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX >= rect.right
+            || event.clientY < rect.top || event.clientY >= rect.bottom) dialog.close();
+    });
+    close.addEventListener('click', () => { if (!busy) dialog.close(); });
+    back.addEventListener('click', () => { if (!busy) showProviders(); });
+    search.addEventListener('input', showCatalog);
+    manual.addEventListener('submit', event => {
+        event.preventDefault();
+        chooseModel(manual.elements.model.value);
+    });
+    function updateEndpoint() {
+        const custom = form.elements.source.value === 'custom';
+        find('[data-endpoint]').hidden = !custom;
+        form.elements.url.required = custom;
+        form.elements.url.disabled = !custom;
+    }
+    add.addEventListener('click', () => {
+        if (busy) return;
+        form.reset();
+        updateEndpoint();
+        page('add', '配置 API 来源');
+        form.elements.name.focus();
+    });
+    form.elements.source.addEventListener('change', updateEndpoint);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (busy) return;
+        busy = true;
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        const fields = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+        try {
+            const provider = await addProvider(fields);
+            form.elements.apiKey.value = '';
+            renderProviders();
+            await showModels(provider);
+        } catch (error) { say(error.message); }
+        finally { busy = false; submit.disabled = false; }
+    });
+    const claudeMobile = () => document.body.classList.contains('clawd-mobile-layout')
+        || document.body.classList.contains('clawd-welcome')
+        || Boolean(document.querySelector('.clawd-mobile-chrome'));
+    const placeRow = () => {
+        const controls = composer.querySelector('#nonQRFormItems');
+        row.toggleAttribute('data-inline', Boolean(controls) && !claudeMobile());
+        const host = controls || composer;
+        if (row.parentElement !== host) host.append(row);
+        positionPicker();
+    };
+    placeRow();
+    new MutationObserver(placeRow).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+    row.hidden = false;
+    updateChip();
+    for (const name of ['CONNECTION_PROFILE_LOADED', 'CONNECTION_PROFILE_CREATED', 'CONNECTION_PROFILE_UPDATED',
+        'CONNECTION_PROFILE_DELETED', 'CHATCOMPLETION_MODEL_CHANGED', 'MAIN_API_CHANGED']) {
+        if (eventTypes[name]) eventSource.on(eventTypes[name], updateChip);
+    }
 }
 
-addRelaySwitcher();
-eventSource.once(eventTypes.APP_INITIALIZED, addRelaySwitcher);
+installPicker();
+eventSource.once(eventTypes.APP_INITIALIZED, installPicker);

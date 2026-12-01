@@ -1,24 +1,18 @@
 # 快速切换中转模型
 
-在 SillyTavern 的聊天输入区，一键切换已保存的中转站和模型。API 连接页也保留同一个入口。
+点聊天输入栏内的「快切」，在弹出的菜单中先选 API 来源，再选模型。菜单顶部可以配置来源。适用于 SillyTavern 社区原版的手机和电脑版，也适配 Claude Web 手机布局。
 
-## 安装
+## 安装与使用
 
-1. 在 SillyTavern 1.19.1 或更高版本中，确认内置 Connection Manager 已启用。
-2. 打开「扩展」→「安装扩展」，粘贴仓库地址。
+1. 在 SillyTavern 1.19.1 或更高版本启用内置 Connection Manager。
+2. 在「扩展 → 安装扩展」输入本仓库地址。
+3. 「快切」会列出现有连接配置。用「配置 API 来源」添加 OpenAI 兼容中转站、OpenAI、Anthropic Claude、Google Gemini、DeepSeek 等。每个来源都可以自定义名称。
+4. 选择供应商后，可以搜索模型。接口没有返回列表时，可输入模型 ID。
 
-   ```text
-   https://github.com/niuniuxianshen-ship-it/sillytavern-quick-relay-switch
-   ```
+供应商密钥写入酒馆原有密钥库。扩展保存名称、地址、密钥引用和手动使用过的模型。现有连接配置可以继续在酒馆的 API 连接页管理。
 
-## 使用
+## 设计来源
 
-1. 在 API 连接页连接一个中转站并选好模型。
-2. 点击「快速切换模型」→「保存当前连接」，给这组配置命名。
-3. 保存其他中转站或模型后，点聊天输入区当前模型的名称，选择要用的配置。
+参考 Open Claude UI 的暖色、表面层次和选择器交互。使用原生 HTML 和 CSS，无 React 运行时依赖。
 
-切换由酒馆内置 Connection Manager 执行。扩展使用现有的连接配置，遵循每条配置的排除项。如果需要跨中转站沿用当前提示词预设，在内置的连接配置编辑器中排除「预设」。
-
-## 许可证
-
-MIT。实现参照 [SillyTavern 扩展开发文档](https://docs.sillytavern.app/for-contributors/writing-extensions/)。
+[Open Claude UI](https://github.com/Caho1/open-claude-ui) ｜ [SillyTavern 扩展开发文档](https://docs.sillytavern.app/for-contributors/writing-extensions/)
