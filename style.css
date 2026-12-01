@@ -203,12 +203,14 @@
     flex: 0 0 auto;
     align-self: center;
     order: 1;
+    max-width: min(10rem, 36vw);
     padding: 0 .2rem;
 }
 .relay-switch-compose {
     display: inline-flex;
     align-items: center;
     gap: .55rem;
+    min-width: 0;
     max-width: min(100%, 16rem);
     min-height: 32px;
     padding: .3rem .7rem;
@@ -219,7 +221,7 @@
     cursor: pointer;
     font: inherit;
     font-size: 12px;
-    transition: background-color 150ms ease, border-color 150ms ease;
+    transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease-out;
 }
 .relay-switch-compose::before {
     content: "";
@@ -261,8 +263,37 @@
     scrollbar-width: thin;
     padding: 2px;
 }
+@media (prefers-reduced-motion: no-preference) {
+    @supports (transition-behavior: allow-discrete) {
+        .relay-switch[data-motion] {
+            --rs-menu-ease: cubic-bezier(.23, 1, .32, 1);
+            opacity: 0;
+            transform: translateY(6px) scale(.97);
+            pointer-events: none;
+            transition: opacity 150ms ease, transform 150ms var(--rs-menu-ease),
+                display 150ms allow-discrete, overlay 150ms allow-discrete;
+        }
+        .relay-switch[data-motion][open] {
+            opacity: 1;
+            transform: none;
+            pointer-events: auto;
+            transition-duration: 180ms;
+        }
+        @starting-style {
+            .relay-switch[data-motion][open] {
+                opacity: 0;
+                transform: translateY(6px) scale(.97);
+            }
+        }
+    }
+    .relay-switch[data-motion][open] :is([data-providers], [data-models], [data-new]):not([hidden]) {
+        transition: opacity 140ms ease-out;
+        @starting-style { opacity: .55; }
+    }
+    .relay-switch-compose:active { transform: scale(.97); }
+}
 @media (prefers-reduced-motion: reduce) {
-    .relay-switch-item { transition: none; }
+    .relay-switch-item, .relay-switch-compose { transition: none; }
 }
 
 /* Claude Web mobile composer: keep the model pill inside the real action row. */

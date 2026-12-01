@@ -72,10 +72,12 @@ function installPicker() {
         const availableAbove = anchor.top - top - 2 * edge;
         const anchored = anchor.bottom <= top + height + edge && availableAbove >= Math.min(180, height / 2);
         const bottom = anchored ? anchor.top - edge : top + height - edge;
+        const panelLeft = Math.max(left + edge, Math.min(anchor.left, left + width - panelWidth - edge));
         dialog.style.width = panelWidth + 'px';
-        dialog.style.left = Math.max(left + edge, Math.min(anchor.left, left + width - panelWidth - edge)) + 'px';
+        dialog.style.left = panelLeft + 'px';
         dialog.style.bottom = innerHeight - bottom + 'px';
         dialog.style.maxHeight = bottom - top - edge + 'px';
+        dialog.style.transformOrigin = (anchor.left + anchor.width / 2 - panelLeft) + 'px bottom';
     }
 
     function page(name, heading) {
@@ -93,6 +95,7 @@ function installPicker() {
         const active = activeProvider(providers());
         const model = context.mainApi === 'openai' ? context.getChatCompletionModel?.() : null;
         const label = model || active?.models[0] || '选择模型';
+        chip.querySelector('span').textContent = label;
         chip.title = '快切：' + label;
         chip.setAttribute('aria-label', '快切，当前模型 ' + label);
     }
@@ -188,8 +191,9 @@ function installPicker() {
         finally { busy = false; }
     }
 
-    function open() {
+    function open(event) {
         if (dialog.open) return;
+        dialog.toggleAttribute('data-motion', event.detail > 0);
         showProviders();
         dialog.showModal();
         positionPicker();
