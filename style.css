@@ -107,6 +107,7 @@
     white-space: nowrap;
 }
 .relay-switch-link { flex: 1; text-align: start; font-weight: 600; }
+.relay-switch-head [data-compare-link] { flex: none; font-size: 14px; white-space: nowrap; }
 .relay-switch-list { display: grid; gap: .4rem; }
 .relay-switch-item {
     position: relative;
@@ -192,6 +193,43 @@
 }
 .relay-switch [data-status] { margin: .55rem 0 0; color: var(--rs-muted); font-size: 12px; }
 
+.relay-switch-compare { display: grid; gap: .55rem; }
+.relay-switch-compare label { display: grid; gap: .23rem; }
+.relay-switch-probe-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .55rem;
+}
+.relay-switch-probe-toolbar small,
+.relay-switch-route small { color: var(--rs-muted); font-size: 12px; }
+.relay-switch-route {
+    display: grid;
+    gap: .2rem;
+    min-width: 0;
+    padding: .55rem .65rem .35rem;
+    border: 1px solid var(--rs-line);
+    border-radius: .625rem;
+    overflow-wrap: anywhere;
+}
+.relay-switch-route-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
+.relay-switch .relay-switch-secondary {
+    flex: none;
+    min-height: 44px;
+    padding: .3rem .6rem;
+    color: var(--rs-accent);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: .5rem;
+    white-space: nowrap;
+    transition: background-color 150ms ease, transform 120ms ease-out;
+}
+.relay-switch .relay-switch-secondary:enabled:active { background: var(--rs-selected); }
+.relay-switch .relay-switch-secondary:disabled { opacity: .48; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+    .relay-switch .relay-switch-secondary:enabled:active { transform: scale(.97); }
+}
+
 .relay-switch-compose-row {
     flex: 1 0 100%;
     min-width: 0;
@@ -252,11 +290,13 @@
     .relay-switch-item:not([aria-current="true"]):hover { background: var(--rs-card); }
     .relay-switch-compose:hover { background: var(--rs-card); border-color: color-mix(in srgb, var(--rs-line) 70%, var(--rs-ink)); }
     .relay-switch :is(.relay-switch-head button, .relay-switch-link):hover { background: var(--rs-card); }
+    .relay-switch .relay-switch-secondary:enabled:hover { background: var(--rs-card); }
 }
 
 .relay-switch-head h2:focus { outline: none; }
 .relay-switch [data-model-list],
-.relay-switch [data-supplier-list] {
+.relay-switch [data-supplier-list],
+.relay-switch [data-route-list] {
     max-height: min(37dvh, 21rem);
     overflow: auto;
     overscroll-behavior: contain;
@@ -310,7 +350,7 @@
     .relay-switch-compose:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .relay-switch-item, .relay-switch-compose { transition: none; }
+    .relay-switch-item, .relay-switch-compose, .relay-switch .relay-switch-secondary { transition: none; }
 }
 
 /* Claude Web mobile composer: keep the model pill inside the real action row. */

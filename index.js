@@ -1,4 +1,5 @@
 import { activeProvider, addProvider, applyModel, fetchModels, providers, savedModels, sources } from './connections.js';
+import { assertRetryTarget, createComparison } from './comparison.js';
 
 const { eventSource, eventTypes } = SillyTavern.getContext();
 
@@ -20,9 +21,10 @@ function installPicker() {
     dialog.setAttribute('aria-labelledby', 'relay-switch-title');
     dialog.innerHTML = `
         <header class="relay-switch-head">
-            <button type="button" data-back aria-label="返回供应商" hidden>‹</button>
+            <button type="button" data-back aria-label="返回上一级" hidden>‹</button>
             <h2 id="relay-switch-title" tabindex="-1">API 来源</h2>
             <button type="button" class="relay-switch-link" data-add autofocus>＋ 配置 API 来源</button>
+            <button type="button" data-compare-link>对比来源</button>
             <button type="button" data-close aria-label="关闭">×</button>
         </header>
         <div class="relay-switch-panes">
@@ -44,22 +46,34 @@ function installPicker() {
             <label>API 密钥<input name="apiKey" type="password" required autocomplete="new-password" spellcheck="false"></label>
             <button type="submit" class="relay-switch-primary">保存来源</button>
         </form>
+        <section data-compare class="relay-switch-compare" aria-label="对比来源" hidden>
+            <label>模型 ID<input data-route-model autocomplete="off" spellcheck="false"></label>
+            <div class="relay-switch-probe-toolbar">
+                <small>测速会发送一条固定短句，可能消耗少量额度。</small>
+                <button type="button" class="relay-switch-secondary" data-route-test-all>测试全部</button>
+            </div>
+            <div class="relay-switch-list" data-route-list></div>
+        </section>
         </div>
         <p data-status role="status" hidden></p>
     `;
     document.body.append(dialog);
 
     const find = selector => dialog.querySelector(selector);
-    const panes = { providers: find('[data-providers]'), models: find('[data-models]'), add: find('[data-new]') };
+    const panes = {
+        providers: find('[data-providers]'), models: find('[data-models]'),
+        add: find('[data-new]'), compare: find('[data-compare]'),
+    };
     const title = find('h2'), back = find('[data-back]'), close = find('[data-close]');
-    const add = find('[data-add]');
+    const add = find('[data-add]'), compareLink = find('[data-compare-link]');
     const supplierList = find('[data-supplier-list]'), modelList = find('[data-model-list]');
     const status = find('[data-status]'), search = find('[data-search]'), manual = find('[data-manual]');
     const form = panes.add;
     const viewport = window.visualViewport;
     for (const [key, value] of Object.entries(sources)) form.elements.source.add(new Option(value[0], key));
 
-    let target, catalog = new Map(), request, busy = false, geometry, positionFrame = 0;
+    const comparison = createComparison(panes.compare, (provider, model, retry) => chooseModel(model, provider, retry));
+    let target, catalog = new Map(), request, busy = false, geometry, positionFrame = 0, compareFrom;
     const say = message => { status.textContent = message; status.hidden = !message; };
 
     function readGeometry() {
@@ -108,6 +122,7 @@ function installPicker() {
         }
         back.hidden = name === 'providers';
         add.hidden = name !== 'providers';
+        compareLink.hidden = name !== 'providers' && name !== 'models';
         positionPicker();
         say('');
     }
@@ -152,6 +167,8 @@ function installPicker() {
 
     function showProviders() {
         request?.abort();
+        request = undefined;
+        comparison.stop();
         target = undefined;
         page('providers', 'API 来源');
         renderProviders();
@@ -189,10 +206,12 @@ function installPicker() {
         const timeout = setTimeout(() => controller.abort(), 9000);
         try {
             const models = await fetchModels(provider, controller.signal);
-            if (request !== controller || !dialog.open || panes.models.hidden) return;
+            if (request !== controller || !dialog.open) return;
             for (const [id, name] of models) catalog.set(id, name);
-            showCatalog();
-            say(catalog.size ? '' : '暂无模型列表，可以输入模型 ID。');
+            if (!panes.models.hidden) {
+                showCatalog();
+                say(catalog.size ? '' : '暂无模型列表，可以输入模型 ID。');
+            }
         } catch {
             if (request === controller && dialog.open && !panes.models.hidden) {
                 say('模型列表暂不可用，可以输入模型 ID。');
@@ -200,16 +219,37 @@ function installPicker() {
         } finally { clearTimeout(timeout); }
     }
 
-    async function chooseModel(value) {
+    function showComparison() {
+        if (busy) return;
+        compareFrom = dialog.dataset.page;
+        const context = SillyTavern.getContext();
+        const requested = compareFrom === 'models' && (manual.elements.model.value.trim() ||
+            (catalog.has(search.value.trim()) && search.value.trim()));
+        page('compare', '对比来源');
+        title.focus({ preventScroll: true });
+        comparison.show(requested || (context.mainApi === 'openai' ? context.getChatCompletionModel?.() : ''));
+    }
+
+    async function chooseModel(value, provider = target, retry = null) {
         const model = value.trim();
-        if (!model || busy) return;
+        if (!model || !provider || busy) return;
+        comparison.stop();
         busy = true;
         say('正在切换模型…');
         try {
-            await applyModel(target, model, native);
+            if (retry) assertRetryTarget(retry);
+            await applyModel(provider, model, native, { waitForConnection: Boolean(retry) });
             updateChip();
+            if (retry) assertRetryTarget(retry);
             dialog.close();
-        } catch (error) { say(error.message); }
+            if (retry) {
+                const result = await SillyTavern.getContext().generate('regenerate');
+                if (result == null) window.toastr?.warning('已切换来源，酒馆未返回新回复。');
+            }
+        } catch (error) {
+            if (dialog.open) say(error.message);
+            else if (retry) window.toastr?.error('已切换来源，重试失败。');
+        }
         finally { busy = false; }
     }
 
@@ -234,6 +274,7 @@ function installPicker() {
         geometry = undefined;
         request?.abort();
         request = undefined;
+        comparison.stop();
         form.reset();
         chip.setAttribute('aria-expanded', 'false');
     });
@@ -245,7 +286,18 @@ function installPicker() {
             || event.clientY < rect.top || event.clientY >= rect.bottom) dialog.close();
     });
     close.addEventListener('click', () => { if (!busy) dialog.close(); });
-    back.addEventListener('click', () => { if (!busy) showProviders(); });
+    compareLink.addEventListener('click', showComparison);
+    back.addEventListener('click', () => {
+        if (busy) return;
+        if (dialog.dataset.page === 'compare' && compareFrom === 'models' && target) {
+            comparison.stop();
+            page('models', target.name);
+            showCatalog();
+            compareLink.focus({ preventScroll: true });
+        } else {
+            showProviders();
+        }
+    });
     search.addEventListener('input', showCatalog);
     manual.addEventListener('submit', event => {
         event.preventDefault();

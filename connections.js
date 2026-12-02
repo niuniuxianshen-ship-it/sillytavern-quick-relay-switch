@@ -1,4 +1,5 @@
 import { SECRET_KEYS, readSecretState, secret_state, updateSecretDisplay } from '../../../secrets.js';
+import { proxies } from '../../../openai.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { isGenerating } from '../../../../script.js';
 
@@ -110,6 +111,38 @@ export async function fetchModels(provider, signal) {
         .map(item => [item.id, typeof item.name === 'string' && item.name !== item.id ? item.name : item.id]);
 }
 
+export function getProbeRoute(provider, model) {
+    const spec = sources[provider.source];
+    const profile = provider.profiles?.find(p => p.model === model) ?? provider.profiles?.[0];
+    if (!spec || (profile && profile.mode !== 'cc')) {
+        return { unavailable: '仅支持聊天补全来源' };
+    }
+    const data = {
+        chat_completion_source: provider.source,
+        model,
+        custom_prompt_post_processing: profile?.['prompt-post-processing'],
+    };
+    if (provider.source !== 'custom' && profile?.proxy && profile.proxy !== 'None') {
+        const proxy = proxies.find(item => item.name === profile.proxy);
+        if (!proxy?.url) return { unavailable: '代理预设已不存在' };
+        data.reverse_proxy = proxy.url;
+        data.proxy_password = proxy.password;
+    }
+    if (provider.secretId && secret_state[spec[1]]?.some(item => item.id === provider.secretId)) {
+        data.secret_id = provider.secretId;
+    } else if (!data.reverse_proxy || !['openai', 'claude', 'makersuite', 'deepseek', 'xai', 'moonshot'].includes(provider.source)) {
+        return { unavailable: '请先绑定来源密钥' };
+    }
+    if (provider.source === 'custom') {
+        try {
+            data.custom_url = endpoint(provider.url);
+        } catch {
+            return { unavailable: '中转地址无效' };
+        }
+    }
+    return { data };
+}
+
 function command(name, value, args = {}) {
     return SlashCommandParser.commands[name].callback({ quiet: 'true', connect: 'false', ...args }, value);
 }
@@ -122,7 +155,7 @@ function setControl(id, value, event = 'change') {
     window.jQuery(control).trigger(event);
 }
 
-export async function applyModel(provider, model, select) {
+export async function applyModel(provider, model, select, { waitForConnection = false } = {}) {
     if (!model || isGenerating()) throw new Error('请等待当前回复生成完毕。');
     const profile = provider.profiles?.find(p => p.model === model) ?? provider.profiles?.[0];
     const spec = sources[provider.source];
@@ -172,5 +205,27 @@ export async function applyModel(provider, model, select) {
         (saved[provider.id] ??= []).push(model);
     }
     context().saveSettingsDebounced();
-    document.getElementById('api_button_openai')?.click();
+    const connect = document.getElementById('api_button_openai');
+    if (!waitForConnection) {
+        connect?.click();
+        return;
+    }
+    if (!connect) throw new Error('酒馆的连接按钮不可用。');
+    const connecting = window.jQuery(connect).triggerHandler('click');
+    if (provider.source === 'custom' && context().onlineStatus !== 'no_connection') {
+        Promise.resolve(connecting).catch(() => {});
+        return;
+    }
+    let timeout;
+    try {
+        await Promise.race([
+            connecting,
+            new Promise((_, reject) => {
+                timeout = setTimeout(() => reject(new Error('酒馆连接检查还没完成，可以稍后重试。')), 12000);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timeout);
+    }
+    if (context().onlineStatus === 'no_connection') throw new Error('酒馆还没有连接到这个来源。');
 }
