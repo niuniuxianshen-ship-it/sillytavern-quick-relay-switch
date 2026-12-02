@@ -22,9 +22,10 @@ function installPicker() {
         <header class="relay-switch-head">
             <button type="button" data-back aria-label="返回供应商" hidden>‹</button>
             <h2 id="relay-switch-title" tabindex="-1">API 来源</h2>
-            <button type="button" class="relay-switch-link" data-add>＋ 配置 API 来源</button>
+            <button type="button" class="relay-switch-link" data-add autofocus>＋ 配置 API 来源</button>
             <button type="button" data-close aria-label="关闭">×</button>
         </header>
+        <div class="relay-switch-panes">
         <section data-providers aria-label="供应商">
             <div class="relay-switch-list" data-supplier-list></div>
         </section>
@@ -43,6 +44,7 @@ function installPicker() {
             <label>API 密钥<input name="apiKey" type="password" required autocomplete="new-password" spellcheck="false"></label>
             <button type="submit" class="relay-switch-primary">保存来源</button>
         </form>
+        </div>
         <p data-status role="status" hidden></p>
     `;
     document.body.append(dialog);
@@ -57,17 +59,24 @@ function installPicker() {
     const viewport = window.visualViewport;
     for (const [key, value] of Object.entries(sources)) form.elements.source.add(new Option(value[0], key));
 
-    let target, catalog = new Map(), request, busy = false;
+    let target, catalog = new Map(), request, busy = false, geometry, positionFrame = 0;
     const say = message => { status.textContent = message; status.hidden = !message; };
 
+    function readGeometry() {
+        return {
+            top: viewport?.offsetTop ?? 0,
+            left: viewport?.offsetLeft ?? 0,
+            height: viewport?.height ?? innerHeight,
+            width: viewport?.width ?? innerWidth,
+            layoutHeight: innerHeight,
+            anchor: chip.getBoundingClientRect(),
+        };
+    }
+
     function positionPicker() {
-        if (!dialog.open) return;
+        if (!geometry) return;
         const edge = 8;
-        const top = viewport?.offsetTop ?? 0;
-        const left = viewport?.offsetLeft ?? 0;
-        const height = viewport?.height ?? innerHeight;
-        const width = viewport?.width ?? innerWidth;
-        const anchor = chip.getBoundingClientRect();
+        const { top, left, height, width, layoutHeight, anchor } = geometry;
         const panelWidth = Math.min(width - 2 * edge, dialog.dataset.page === 'providers' ? 300 : 360);
         const availableAbove = anchor.top - top - 2 * edge;
         const anchored = anchor.bottom <= top + height + edge && availableAbove >= Math.min(180, height / 2);
@@ -75,15 +84,28 @@ function installPicker() {
         const panelLeft = Math.max(left + edge, Math.min(anchor.left, left + width - panelWidth - edge));
         dialog.style.width = panelWidth + 'px';
         dialog.style.left = panelLeft + 'px';
-        dialog.style.bottom = innerHeight - bottom + 'px';
+        dialog.style.bottom = layoutHeight - bottom + 'px';
         dialog.style.maxHeight = bottom - top - edge + 'px';
         dialog.style.transformOrigin = (anchor.left + anchor.width / 2 - panelLeft) + 'px bottom';
+    }
+
+    function schedulePosition() {
+        if (!dialog.open || positionFrame) return;
+        positionFrame = requestAnimationFrame(() => {
+            positionFrame = 0;
+            if (!dialog.open) return;
+            geometry = readGeometry();
+            positionPicker();
+        });
     }
 
     function page(name, heading) {
         dialog.dataset.page = name;
         title.textContent = heading;
-        for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== name;
+        for (const [key, pane] of Object.entries(panes)) {
+            pane.hidden = key !== name;
+            pane.inert = pane.hidden;
+        }
         back.hidden = name === 'providers';
         add.hidden = name !== 'providers';
         positionPicker();
@@ -191,22 +213,25 @@ function installPicker() {
         finally { busy = false; }
     }
 
-    function open(event) {
+    function open() {
         if (dialog.open) return;
-        dialog.toggleAttribute('data-motion', event.detail > 0);
+        geometry = readGeometry();
+        dialog.setAttribute('data-motion', '');
         showProviders();
         dialog.showModal();
-        positionPicker();
         chip.setAttribute('aria-expanded', 'true');
-        add.focus({ preventScroll: true });
     }
 
     chip.addEventListener('pointerdown', event => event.preventDefault());
     chip.addEventListener('click', open);
-    window.addEventListener('resize', positionPicker);
-    viewport?.addEventListener('resize', positionPicker);
-    viewport?.addEventListener('scroll', positionPicker);
+    window.addEventListener('resize', schedulePosition);
+    viewport?.addEventListener('resize', schedulePosition);
+    viewport?.addEventListener('scroll', schedulePosition);
     dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        cancelAnimationFrame(positionFrame);
+        positionFrame = 0;
+        geometry = undefined;
         request?.abort();
         request = undefined;
         form.reset();
@@ -262,8 +287,10 @@ function installPicker() {
         const controls = composer.querySelector('#nonQRFormItems');
         row.toggleAttribute('data-inline', Boolean(controls) && !claudeMobile());
         const host = controls || composer;
-        if (row.parentElement !== host) host.append(row);
-        positionPicker();
+        if (row.parentElement !== host) {
+            host.append(row);
+            schedulePosition();
+        }
     };
     placeRow();
     new MutationObserver(placeRow).observe(document.body, { attributes: true, attributeFilter: ['class'] });

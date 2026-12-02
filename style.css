@@ -286,9 +286,26 @@
             }
         }
     }
-    .relay-switch[data-motion][open] :is([data-providers], [data-models], [data-new]):not([hidden]) {
-        transition: opacity 140ms ease-out;
-        @starting-style { opacity: .55; }
+    @supports (transition-behavior: allow-discrete) {
+        .relay-switch[data-motion][open] .relay-switch-panes { position: relative; }
+        .relay-switch[data-motion][open] .relay-switch-panes > * {
+            transition: opacity 170ms ease-out, translate 170ms cubic-bezier(.23, 1, .32, 1),
+                display 170ms allow-discrete;
+        }
+        .relay-switch[data-motion][open] .relay-switch-panes > [hidden] {
+            position: absolute;
+            top: 0;
+            inset-inline: 0;
+            opacity: 0;
+            translate: -6px 0;
+            pointer-events: none;
+        }
+        @starting-style {
+            .relay-switch[data-motion][open] .relay-switch-panes > :not([hidden]) {
+                opacity: 0;
+                translate: 6px 0;
+            }
+        }
     }
     .relay-switch-compose:active { transform: scale(.97); }
 }
