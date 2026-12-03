@@ -1,4 +1,4 @@
-import { activeProvider, addProvider, applyModel, fetchModels, providers, savedModels, sources } from './connections.js';
+import { activeProvider, addProvider, applyModel, favoriteModels, fetchModels, providers, savedModels, sources, toggleFavorite } from './connections.js';
 import { assertRetryTarget, createComparison } from './comparison.js';
 
 const { eventSource, eventTypes } = SillyTavern.getContext();
@@ -28,7 +28,11 @@ function installPicker() {
             <button type="button" data-close aria-label="关闭">×</button>
         </header>
         <div class="relay-switch-panes">
-        <section data-providers aria-label="供应商">
+        <section data-providers aria-label="API 来源">
+            <section data-favorites aria-labelledby="relay-switch-favorites-title" hidden>
+                <h3 id="relay-switch-favorites-title">收藏模型</h3>
+                <div class="relay-switch-list" data-favorite-list></div>
+            </section>
             <div class="relay-switch-list" data-supplier-list></div>
         </section>
         <section data-models aria-label="模型" hidden>
@@ -67,6 +71,7 @@ function installPicker() {
     const title = find('h2'), back = find('[data-back]'), close = find('[data-close]');
     const add = find('[data-add]'), compareLink = find('[data-compare-link]');
     const supplierList = find('[data-supplier-list]'), modelList = find('[data-model-list]');
+    const favoriteGroup = find('[data-favorites]'), favoriteList = find('[data-favorite-list]');
     const status = find('[data-status]'), search = find('[data-search]'), manual = find('[data-manual]');
     const form = panes.add;
     const viewport = window.visualViewport;
@@ -154,8 +159,50 @@ function installPicker() {
         return button;
     }
 
+    function modelRow(provider, model, name, description, current, favorite, onRemove) {
+        const row = document.createElement('div');
+        row.className = 'relay-switch-model-row';
+        const use = item(name, description, current, () => chooseModel(model, provider));
+        use.dataset.modelId = model;
+        use.title = name === model ? name : name + ' (' + model + ')';
+        const star = document.createElement('button');
+        star.type = 'button';
+        star.className = 'relay-switch-star';
+        star.dataset.modelId = model;
+        star.setAttribute('aria-label', '收藏 ' + name + '（' + provider.name + '）');
+        function updateStar(selected) {
+            star.setAttribute('aria-pressed', String(selected));
+            star.title = selected ? '取消收藏' : '收藏';
+            star.textContent = selected ? '★' : '☆';
+        }
+        updateStar(favorite);
+        star.addEventListener('click', () => {
+            if (busy) return;
+            const selected = toggleFavorite(provider.id, model);
+            updateStar(selected);
+            if (!selected && onRemove) onRemove(row);
+        });
+        row.append(use, star);
+        return row;
+    }
+
     function renderProviders() {
         const list = providers(), active = activeProvider(list);
+        const current = SillyTavern.getContext().getChatCompletionModel?.();
+        const byId = new Map(list.map(p => [p.id, p]));
+        const favorites = favoriteModels().flatMap(({ providerId, model }) => {
+            const provider = byId.get(providerId);
+            if (!provider) return [];
+            return [modelRow(provider, model, model, provider.name, provider.id === active?.id && model === current,
+                true, row => {
+                    row.remove();
+                    favoriteGroup.hidden = !favoriteList.childElementCount;
+                    (favoriteList.querySelector('button') ?? supplierList.querySelector('button') ?? add)
+                        .focus({ preventScroll: true });
+                })];
+        });
+        favoriteList.replaceChildren(...favorites);
+        favoriteGroup.hidden = !favorites.length;
         supplierList.replaceChildren(...list.map(p => {
             const label = sources[p.source]?.[0] || p.source;
             const domain = p.source === 'custom' && URL.canParse(p.url) ? new URL(p.url).host : label;
@@ -177,18 +224,20 @@ function installPicker() {
     }
 
     function showCatalog() {
+        if (!target) return;
         const query = search.value.trim().toLocaleLowerCase();
         const active = activeProvider(providers());
         const current = SillyTavern.getContext().getChatCompletionModel?.();
-        const focusedModel = modelList.contains(document.activeElement) && document.activeElement.dataset.modelId;
+        const focusedButton = modelList.contains(document.activeElement) ? document.activeElement : null;
+        const favoriteIds = new Set(favoriteModels().filter(entry => entry.providerId === target.id).map(entry => entry.model));
         const rows = [...catalog].filter(([id, name]) => (id + ' ' + name).toLocaleLowerCase().includes(query))
-            .map(([id, name]) => {
-                const button = item(name, id, target.id === active?.id && id === current, () => chooseModel(id));
-                button.dataset.modelId = id;
-                return button;
-            });
+            .map(([id, name]) => modelRow(target, id, name, id, target.id === active?.id && id === current, favoriteIds.has(id)));
         modelList.replaceChildren(...rows);
-        if (focusedModel) rows.find(button => button.dataset.modelId === focusedModel)?.focus({ preventScroll: true });
+        if (focusedButton) {
+            const column = focusedButton.classList.contains('relay-switch-star') ? 1 : 0;
+            rows.find(row => row.children[column].dataset.modelId === focusedButton.dataset.modelId)
+                ?.children[column].focus({ preventScroll: true });
+        }
     }
 
     async function showModels(provider) {

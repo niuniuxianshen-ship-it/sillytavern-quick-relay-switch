@@ -127,6 +127,62 @@
 }
 .relay-switch-item small { color: var(--rs-muted); font-size: 12px; }
 .relay-switch-item strong { font-weight: 600; }
+.relay-switch [data-favorites] {
+    margin-block: .4rem .55rem;
+    padding-bottom: .55rem;
+    border-bottom: 1px solid var(--rs-line);
+}
+.relay-switch [data-favorites] h3 {
+    margin: .2rem .7rem .35rem;
+    color: var(--rs-muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+.relay-switch [data-favorite-list] {
+    max-height: min(28dvh, 14rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 2px;
+}
+.relay-switch-model-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: .3rem;
+    min-width: 0;
+}
+.relay-switch-model-row .relay-switch-item { touch-action: manipulation; }
+.relay-switch-model-row :is(strong, small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.relay-switch .relay-switch-star {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: .625rem;
+    background: transparent;
+    color: var(--rs-muted);
+    font-size: 18px;
+    line-height: 1;
+    transition: transform 130ms ease-out, color 130ms ease, background-color 130ms ease;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.relay-switch .relay-switch-star[aria-pressed='true'] { color: var(--rs-accent); }
+.relay-switch .relay-switch-star:active { background: var(--rs-selected); }
+@media (hover: hover) and (pointer: fine) {
+    .relay-switch .relay-switch-star:hover { background: var(--rs-card); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .relay-switch .relay-switch-star:active { transform: scale(.94); }
+}
 .relay-switch-item[aria-current='true'] {
     border-color: color-mix(in srgb, var(--rs-clay) 30%, transparent);
     background: var(--rs-selected);
@@ -350,7 +406,7 @@
     .relay-switch-compose:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .relay-switch-item, .relay-switch-compose, .relay-switch .relay-switch-secondary { transition: none; }
+    .relay-switch-item, .relay-switch-compose, .relay-switch :is(.relay-switch-secondary, .relay-switch-star) { transition: none; }
 }
 
 /* Claude Web mobile composer: keep the model pill inside the real action row. */

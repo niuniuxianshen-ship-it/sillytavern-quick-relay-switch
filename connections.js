@@ -42,6 +42,20 @@ export function activeProvider(list) {
         && (p.source !== 'custom' || p.url === state.chatCompletionSettings.custom_url));
 }
 
+export function favoriteModels() {
+    return Array.isArray(stored().favorites) ? stored().favorites : [];
+}
+
+export function toggleFavorite(providerId, model) {
+    const favorites = favoriteModels();
+    const index = favorites.findIndex(entry => entry.providerId === providerId && entry.model === model);
+    stored().favorites = index < 0
+        ? [{ providerId, model }, ...favorites]
+        : favorites.filter((_, entryIndex) => entryIndex !== index);
+    context().saveSettingsDebounced();
+    return index < 0;
+}
+
 async function post(path, data, signal) {
     const response = await fetch(path, {
         method: 'POST',
